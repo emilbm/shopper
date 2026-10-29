@@ -2,7 +2,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { categoryLabel } from '../../../shared/categories';
-import type { Dinner, ShopContributor, ShoppingLine } from '../../../shared/types';
+import { partOf, SHOP_PARTS, type ShopPart } from '../../../shared/shop';
+import type { ShopContributor, ShoppingLine } from '../../../shared/types';
 import { formatAmount, formatAmounts } from '../../../shared/units';
 import { api, type EntryInput } from '../api';
 import { AddDinnerSheet } from '../components/AddDinnerSheet';
@@ -23,20 +24,22 @@ import {
   Spinner,
   useConfirm,
 } from '../components/ui';
-import { dayLabel } from '../days';
 import { isTyping } from '../keys';
 import {
   keys,
   useAiEnabled,
   useNemligEnabled,
-  useDinnerMutation,
-  useDinners,
   useLists,
-  useRecipes,
   useShop,
   useShopMutation,
 } from '../queries';
+import { useStored } from '../planWindow';
 import { useWide } from '../useWide';
+
+const PART_TITLE: Record<ShopPart, string> = {
+  dinners: 'Dinners',
+  other: 'Everything else',
+};
 
 /** When this browser last asked Nemlig whether the basket was ordered. */
 let lastOrderCheck = 0;
@@ -142,15 +145,23 @@ export default function ShopPage() {
   const inBasket = lines.filter((l) => l.inBasket);
   const inStock = lines.filter((l) => l.checked);
   const done = [...inBasket, ...inStock];
+  const [tab, setTab] = useStored<ShopPart>('grocer.shop.tab', 'dinners');
+  const onTab = (l: ShoppingLine) => partOf(l) === tab;
 
-  const groups = useMemo(() => {
-    const map = new Map<string, ShoppingLine[]>();
-    for (const line of open) {
-      const key = line.category ?? 'other';
-      map.set(key, [...(map.get(key) ?? []), line]);
-    }
-    return [...map.entries()];
-  }, [open]);
+  /** Each half of the shop, its lines by aisle. */
+  const parts = useMemo(
+    () =>
+      SHOP_PARTS.map((part) => {
+        const rows = open.filter((l) => partOf(l) === part);
+        const byAisle = new Map<string, ShoppingLine[]>();
+        for (const line of rows) {
+          const key = line.category ?? 'other';
+          byAisle.set(key, [...(byAisle.get(key) ?? []), line]);
+        }
+        return { part, count: rows.length, aisles: [...byAisle.entries()] };
+      }),
+    [open],
+  );
 
   const takeOff = async (c: ShopContributor) => {
     const ok = await confirm({
@@ -184,11 +195,6 @@ export default function ShopPage() {
             </span>
           )}
         </h1>
-        {nemligEnabled && open.length > 0 && (
-          <Link className="btn btn--primary btn--sm" to="/shop/nemlig">
-            <IconCart size={16} /> Send to Nemlig
-          </Link>
-        )}
         {wide && done.length > 0 && (
           <button className="btn btn--ghost btn--sm" onClick={() => clear.mutate(true)}>
             Clear {done.length} done
@@ -274,30 +280,26 @@ export default function ShopPage() {
           )}
           <ErrorBanner error={parseError ?? addItems.error} />
 
-          {!wide && (
-            <>
-              <div className="row" style={{ marginTop: 10 }}>
-                <button className="btn btn--ghost grow" onClick={() => setPicker('recipe')}>
-                  <IconPot size={18} /> Add a dinner
-                </button>
-                <button className="btn btn--ghost grow" onClick={() => setPicker('list')}>
-                  <IconList size={18} /> Add a list
-                </button>
-              </div>
-              {shop.data && shop.data.contributors.length > 0 && (
-                <div className="contributors">
-                  {shop.data.contributors.map((c) => (
-                    <span className="chip chip--removable" key={`${c.kind}${c.refId}`}>
-                      <ContributorIcon kind={c.kind} size={13} />
-                      {c.label}
-                      <button aria-label={`Take ${c.label} off the list`} onClick={() => void takeOff(c)}>
-                        <IconClose size={14} />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
-            </>
+          <div className="row shop__adders">
+            <button className="btn btn--ghost grow" onClick={() => setPicker('recipe')}>
+              <IconPot size={18} /> Add a dinner
+            </button>
+            <button className="btn btn--ghost grow" onClick={() => setPicker('list')}>
+              <IconList size={18} /> Add a list
+            </button>
+          </div>
+          {shop.data && shop.data.contributors.length > 0 && (
+            <div className="contributors">
+              {shop.data.contributors.map((c) => (
+                <span className="chip chip--removable" key={`${c.kind}${c.refId}`}>
+                  <ContributorIcon kind={c.kind} size={13} />
+                  {c.label}
+                  <button aria-label={`Take ${c.label} off the list`} onClick={() => void takeOff(c)}>
+                    <IconClose size={14} />
+                  </button>
+                </span>
+              ))}
+            </div>
           )}
 
           {shop.isLoading && <Spinner />}
@@ -306,53 +308,84 @@ export default function ShopPage() {
           {shop.data && lines.length === 0 && (
             <EmptyState
               title="Nothing to buy"
-              hint={wide ? 'Type above, or add a recipe or a list from the panel on the right.' : 'Type above, or add a recipe or one of your lists.'}
+              hint="Type above, add one of your lists, or plan dinners on the Plan tab."
             />
           )}
 
-          <div className="aisles">
-            {groups.map(([category, rows]) => (
-              <section key={category} className="aisle">
-                <h2 className="section-title">{categoryLabel(category)}</h2>
-                <div className="card card--flush">
-                  {rows.map((line) => (
-                    <LineRow key={line.id} line={line} onToggle={() => toggle.mutate(line)} onEdit={() => setEditing(line)} />
-                  ))}
-                </div>
-              </section>
-            ))}
-          </div>
+          {/* Two halves, shopped by two people and sent to Nemlig apart: a tab
+              each, and each device opens on the tab it was last on. */}
+          {lines.length > 0 && (
+            <div className="shop-tabs" role="tablist" aria-label="Which half of the shop">
+              {parts.map(({ part, count }) => (
+                <button
+                  key={part}
+                  role="tab"
+                  aria-selected={tab === part}
+                  className={`shop-tabs__tab${tab === part ? ' shop-tabs__tab--on' : ''}`}
+                  onClick={() => setTab(part)}
+                >
+                  {PART_TITLE[part]} <span className="shop-tabs__count num">{count}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {lines.length > 0 && parts.filter((x) => x.part === tab).map(({ part, count, aisles }) => (
+            <section key={part} className="shop-part" role="tabpanel">
+              <div className="shop-part__head">
+                <span className="small muted">
+                  {count ? `${count} to get` : `Nothing left to get in ${PART_TITLE[part].toLowerCase()}.`}
+                </span>
+                {nemligEnabled && count > 0 && (
+                  <Link className="btn btn--primary btn--sm" to={`/shop/nemlig?part=${part}`}>
+                    <IconCart size={16} /> Send to Nemlig
+                  </Link>
+                )}
+              </div>
+              <div className="aisles">
+                {aisles.map(([category, rows]) => (
+                  <section key={category} className="aisle">
+                    <h3 className="section-title">{categoryLabel(category)}</h3>
+                    <div className="card card--flush">
+                      {rows.map((line) => (
+                        <LineRow key={line.id} line={line} onToggle={() => toggle.mutate(line)} onEdit={() => setEditing(line)} />
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            </section>
+          ))}
 
-          {inBasket.length > 0 && (
+          {inBasket.some(onTab) && (
             <section>
               <div className="row row--between">
                 <h2 className="section-title">In the Nemlig basket</h2>
                 {!wide && (
                   <button className="btn btn--quiet btn--sm" onClick={() => clear.mutate(true)}>
-                    Clear {done.length} done
+                    Clear all {done.length} done
                   </button>
                 )}
               </div>
               <div className="card card--flush basket">
-                {inBasket.map((line) => (
+                {inBasket.filter(onTab).map((line) => (
                   <LineRow key={line.id} line={line} onToggle={() => toggle.mutate(line)} onEdit={() => setEditing(line)} />
                 ))}
               </div>
             </section>
           )}
 
-          {inStock.length > 0 && (
+          {inStock.some(onTab) && (
             <section>
               <div className="row row--between">
                 <h2 className="section-title">Already in stock</h2>
-                {!wide && inBasket.length === 0 && (
+                {!wide && !inBasket.some(onTab) && (
                   <button className="btn btn--quiet btn--sm" onClick={() => clear.mutate(true)}>
-                    Clear {done.length} done
+                    Clear all {done.length} done
                   </button>
                 )}
               </div>
               <div className="card card--flush basket">
-                {inStock.map((line) => (
+                {inStock.filter(onTab).map((line) => (
                   <LineRow key={line.id} line={line} onToggle={() => toggle.mutate(line)} onEdit={() => setEditing(line)} />
                 ))}
               </div>
@@ -366,11 +399,6 @@ export default function ShopPage() {
           )}
         </div>
 
-        {wide && (
-          <aside className="shop__side">
-            <ShopPanel contributors={shop.data?.contributors ?? []} onTakeOff={(c) => void takeOff(c)} />
-          </aside>
-        )}
       </main>
 
       {preview && (
@@ -584,193 +612,4 @@ function ContributorIcon({ kind, size }: { kind: ShopContributor['kind']; size: 
   if (kind === 'dinner') return <IconPot size={size} />;
   if (kind === 'recipe') return <IconBook size={size} />;
   return <IconList size={size} />;
-}
-
-/**
- * The laptop layout's right-hand column: the week's dinners, then every
- * recipe and list ready to add in one click — no sheet to open first.
- * Planning a recipe here makes it a dinner, which puts its ingredients on.
- */
-function ShopPanel({
-  contributors,
-  onTakeOff,
-}: {
-  contributors: ShopContributor[];
-  onTakeOff: (c: ShopContributor) => void;
-}) {
-  const recipes = useRecipes();
-  const lists = useLists();
-  const dinners = useDinners();
-  const { confirm, dialog } = useConfirm();
-  const [filter, setFilter] = useState('');
-  const [other, setOther] = useState('');
-  const plan = useDinnerMutation(api.dinners.add);
-  const removeDinner = useDinnerMutation((id: number) => api.dinners.remove(id));
-  const addList = useShopMutation(api.shop.addList);
-  const putOn = useShopMutation(api.shop.addDinner);
-
-  const planned = dinners.data?.filter((d) => !d.cookedAt) ?? [];
-  const cookedCount = (dinners.data?.length ?? 0) - planned.length;
-  const plannedRecipe = (id: number) => planned.some((d) => d.recipeId === id);
-  const listOnShop = (id: number) => contributors.some((c) => c.kind === 'list' && c.refId === id);
-  // Dinners have their own section; this one is for whatever else put lines on the list.
-  const others = contributors.filter((c) => c.kind !== 'dinner');
-  const shown = (recipes.data ?? []).filter((r) => r.name.toLowerCase().includes(filter.trim().toLowerCase()));
-
-  const remove = async (d: Dinner) => {
-    const ok =
-      !d.onShop ||
-      (await confirm({
-        title: `Remove “${d.title}”?`,
-        body: 'Its ingredients come off the shopping list too.',
-        confirmLabel: 'Remove dinner',
-      }));
-    if (ok) removeDinner.mutate(d.id);
-  };
-
-  return (
-    <div className="stack">
-      <section className="panel">
-        <div className="row row--between">
-          <h2 className="panel__title">This week’s dinners</h2>
-          <Link className="tiny" to="/plan">
-            Week plan
-          </Link>
-        </div>
-        {planned.length === 0 && (
-          <p className="small muted" style={{ margin: '2px 0 4px' }}>
-            Nothing planned. Plan a recipe below.
-          </p>
-        )}
-        {planned.map((d) => (
-          <div key={d.id} className="panel__row">
-            <IconPot size={15} />
-            <span className="grow" style={{ minWidth: 0 }}>
-              <span className="truncate" style={{ display: 'block' }}>
-                {d.recipeId ? (
-                  <Link className="panel__link" to={`/recipes/${d.recipeId}`}>
-                    {d.title}
-                  </Link>
-                ) : (
-                  d.title
-                )}
-              </span>
-              {(d.day || !d.recipeId) && (
-                <span className="tiny faint" style={{ display: 'block' }}>
-                  {[d.day && dayLabel(d.day), !d.recipeId && 'No recipe'].filter(Boolean).join(' · ')}
-                </span>
-              )}
-              {d.recipeId !== null && !d.onShop && (
-                <button className="linkish tiny" disabled={putOn.isPending} onClick={() => putOn.mutate(d.id)}>
-                  Not on the list — put it on
-                </button>
-              )}
-            </span>
-            <button className="btn btn--quiet btn--sm btn--icon" onClick={() => void remove(d)} title={`Remove ${d.title}`}>
-              <IconClose size={16} />
-            </button>
-          </div>
-        ))}
-        <form
-          className="row"
-          style={{ marginTop: 4 }}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (other.trim()) plan.mutate({ title: other.trim(), addToShop: false }, { onSuccess: () => setOther('') });
-          }}
-        >
-          <input
-            className="input input--sm grow"
-            placeholder="Something else: takeaway, rester…"
-            value={other}
-            onChange={(e) => setOther(e.target.value)}
-          />
-          <button className="btn btn--sm" disabled={!other.trim() || plan.isPending}>
-            Add
-          </button>
-        </form>
-        {cookedCount > 0 && (
-          <p className="tiny faint" style={{ margin: 0 }}>
-            {cookedCount} cooked — clear them from the Cook view.
-          </p>
-        )}
-        <ErrorBanner error={plan.error ?? removeDinner.error ?? putOn.error} />
-      </section>
-
-      {others.length > 0 && (
-        <section className="panel">
-          <h2 className="panel__title">Also on the list</h2>
-          {others.map((c) => (
-            <div key={`${c.kind}${c.refId}`} className="panel__row">
-              <ContributorIcon kind={c.kind} size={15} />
-              <span className="grow truncate">{c.label}</span>
-              <span className="tiny faint">{c.lines} lines</span>
-              <button className="btn btn--quiet btn--sm btn--icon" onClick={() => onTakeOff(c)} title={`Take ${c.label} off the list`}>
-                <IconClose size={16} />
-              </button>
-            </div>
-          ))}
-        </section>
-      )}
-
-      <section className="panel">
-        <div className="row row--between">
-          <h2 className="panel__title">Recipes</h2>
-          <Link className="tiny" to="/recipes/new">
-            New
-          </Link>
-        </div>
-        {(recipes.data?.length ?? 0) > 6 && (
-          <input className="input input--sm" type="search" placeholder="Find a recipe" value={filter} onChange={(e) => setFilter(e.target.value)} />
-        )}
-        {recipes.data?.length === 0 && <p className="small muted">No recipes yet.</p>}
-        <div className="panel__scroll">
-          {shown.map((r) => (
-              <div key={r.id} className="panel__row">
-                <Link to={`/recipes/${r.id}`} className="grow truncate panel__link">
-                  {r.name}
-                  {plannedRecipe(r.id) && <span className="tiny faint"> · planned</span>}
-                </Link>
-                <button
-                  className="btn btn--sm"
-                  disabled={plan.isPending}
-                  onClick={() => plan.mutate({ recipeId: r.id })}
-                  title={`Plan ${r.name} this week, and put its ingredients on the list`}
-                >
-                  Plan
-                </button>
-              </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="panel">
-        <div className="row row--between">
-          <h2 className="panel__title">Lists</h2>
-          <Link className="tiny" to="/lists/new">
-            New
-          </Link>
-        </div>
-        {lists.data?.length === 0 && <p className="small muted">No lists yet.</p>}
-        {lists.data?.map((l) => (
-          <div key={l.id} className="panel__row">
-            <span className="grow" style={{ minWidth: 0 }}>
-              <span className="truncate" style={{ display: 'block' }}>
-                {l.name}
-                {listOnShop(l.id) && <span className="tiny faint"> · on list</span>}
-              </span>
-              <span className="tiny faint truncate" style={{ display: 'block' }}>
-                {l.entries.map((e) => e.name).join(', ') || 'Empty'}
-              </span>
-            </span>
-            <button className="btn btn--sm" disabled={addList.isPending || !l.entries.length} onClick={() => addList.mutate(l.id)}>
-              Add
-            </button>
-          </div>
-        ))}
-        <ErrorBanner error={addList.error} />
-      </section>
-      {dialog}
-    </div>
-  );
 }

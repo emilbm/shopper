@@ -966,3 +966,28 @@ test('nemlig: once the basket has been ordered, what was done comes off the list
   assert.equal(check.body.cleared, 2);
   assert.deepEqual(check.body.shop.lines.map((l) => l.name), ['Gær']);
 });
+
+test('nemlig: the dinners and everything else are sent apart', async () => {
+  await call('POST', '/shop/clear', { onlyChecked: false });
+  const { body: recipe } = await call('POST', '/recipes', {
+    name: 'Pandekager til aften',
+    ingredients: [
+      { name: 'Hvedemel', quantity: 500, unit: 'g', note: '' },
+      { name: 'Mælk', quantity: 1, unit: 'l', note: '' },
+    ],
+  });
+  await call('POST', '/dinners', { recipeId: recipe.id });
+  const { body: list } = await call('POST', '/lists', { name: 'Morgenmad', entries: [{ name: 'Mælk', quantity: 1, unit: 'l' }, { name: 'Havregryn', quantity: null, unit: '' }] });
+  await call('POST', '/shop/lists', { listId: list.id });
+  await call('POST', '/shop/items', { entries: [{ name: 'Tandpasta', quantity: null, unit: '', note: '' }] });
+
+  const names = async (part) => (await call('POST', '/nemlig/plan', { part })).body.lines.map((l) => l.name).sort();
+  // Milk is wanted by the dinner and the list: one line, whole, with the dinners.
+  assert.deepEqual(await names('dinners'), ['Hvedemel', 'Mælk']);
+  assert.deepEqual(await names('other'), ['Havregryn', 'Tandpasta']);
+  assert.equal((await call('POST', '/nemlig/plan', { part: 'lunch' })).status, 400);
+  // Without a part, all of it, as before.
+  assert.equal((await call('POST', '/nemlig/plan', {})).body.lines.length, 4);
+  const milk = (await call('GET', '/shop')).body.lines.find((l) => l.name === 'Mælk');
+  assert.deepEqual(milk.amounts, [{ quantity: 2, unit: 'l' }]);
+});

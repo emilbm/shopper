@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import type { ShopPart } from '../../../shared/shop';
 import type { NemligApplyResult, NemligPlan, NemligPlanLine, NemligProduct } from '../../../shared/types';
 import { api } from '../api';
 import {
@@ -52,8 +53,13 @@ function toRows(plan: NemligPlan): Row[] {
  * and a number of packs for every line still to get; this page is where they
  * are checked, switched or skipped before anything touches the basket.
  */
+const PART_NAME: Record<ShopPart, string> = { dinners: 'the dinners', other: 'everything else' };
+
 export default function NemligPage() {
   const navigate = useNavigate();
+  // One half of the shop at a time, so each can go to Nemlig when it is done.
+  const param = useSearchParams()[0].get('part');
+  const part: ShopPart | undefined = param === 'dinners' || param === 'other' ? param : undefined;
   const qc = useQueryClient();
   const [plan, setPlan] = useState<NemligPlan | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
@@ -69,7 +75,7 @@ export default function NemligPage() {
     setError(null);
     setProgress(progressStart);
     try {
-      const p = await api.nemlig.plan(onProgress);
+      const p = await api.nemlig.plan(onProgress, part);
       setPlan(p);
       setRows(toRows(p));
     } catch (err) {
@@ -77,7 +83,7 @@ export default function NemligPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [part]);
 
   useEffect(() => {
     void load();
@@ -130,7 +136,8 @@ export default function NemligPage() {
           <IconBack />
         </button>
         <h1>
-          Send to Nemlig {plan && !result && <span className="sub">{rows.length} lines to get</span>}
+          Send {part ? PART_NAME[part] : 'the list'} to Nemlig{' '}
+          {plan && !result && <span className="sub">{rows.length} lines to get</span>}
         </h1>
         {!loading && !result && (
           <button className="btn btn--ghost btn--sm" onClick={() => void load()}>
@@ -152,7 +159,7 @@ export default function NemligPage() {
             {rows.length === 0 && (
               <div className="empty">
                 <h2>Nothing to send</h2>
-                <p>Every line on the list is already ticked off.</p>
+                <p>{part ? `Nothing in ${PART_NAME[part]} is left to get.` : 'Every line on the list is already ticked off.'}</p>
               </div>
             )}
             <div className="nemlig-rows">

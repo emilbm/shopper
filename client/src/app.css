@@ -519,23 +519,6 @@ kbd {
     display: none;
   }
 
-  /* ---- shopping list: the list, and the add panel beside it */
-
-  .shop {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 340px;
-    gap: 28px;
-    align-items: start;
-    max-width: 1440px;
-  }
-
-  .shop__side {
-    position: sticky;
-    top: 88px;
-    max-height: calc(100dvh - 108px);
-    overflow-y: auto;
-  }
-
   .line__tick {
     width: 48px;
     min-height: 46px;
@@ -633,8 +616,8 @@ kbd {
   }
 }
 
-/* Room for the aisles to sit in two columns beside the panel. */
-@media (min-width: 1360px) {
+/* Room for the aisles to sit in two columns, the list having the page to itself. */
+@media (min-width: 1000px) {
   .aisles {
     columns: 2;
     column-gap: 20px;
@@ -1621,4 +1604,68 @@ kbd {
 .login__brand h1 {
   margin: 0;
   font-size: 1.4rem;
+}
+
+/* ------------------------------------------- the two halves of the shop */
+
+.shop__adders {
+  margin-top: 10px;
+}
+
+@media (min-width: 900px) {
+  /* On a wide screen the two add buttons need not stretch across it. */
+  .shop__adders .btn {
+    flex: 0 0 auto;
+  }
+}
+
+.shop-tabs {
+  display: flex;
+  gap: 4px;
+  margin-top: 18px;
+  border-bottom: 2px solid var(--border);
+}
+
+.shop-tabs__tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: -2px;
+  padding: 10px 14px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.shop-tabs__tab--on {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+}
+
+.shop-tabs__count {
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--muted);
+  font-size: 0.78rem;
+  text-align: center;
+}
+
+.shop-tabs__tab--on .shop-tabs__count {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent-text);
+}
+
+.shop-part__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 40px;
+  margin-top: 10px;
 }

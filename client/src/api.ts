@@ -15,6 +15,7 @@ import type {
   StapleList,
   WeekPlan,
 } from '../../shared/types';
+import type { ShopPart } from '../../shared/shop';
 import { CLIENT_ID } from './live';
 
 /**
@@ -236,7 +237,9 @@ export const api = {
 
   nemlig: {
     /** Proposals for every line, with progress as each line is searched. */
-    plan: (onProgress: (progress: NemligProgress) => void) => streamed<NemligPlan>('/nemlig/plan', {}, onProgress),
+    /** One half of the shop — the dinners, or everything else — or, without a part, all of it. */
+    plan: (onProgress: (progress: NemligProgress) => void, part?: ShopPart) =>
+      streamed<NemligPlan>('/nemlig/plan', part ? { part } : {}, onProgress),
     /** Fill the basket, with progress as each product goes in. */
     apply: (entries: NemligApplyEntry[], onProgress: (progress: NemligProgress) => void) =>
       streamed<NemligApplyResult>('/nemlig/apply', { entries }, onProgress),

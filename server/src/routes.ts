@@ -555,11 +555,13 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
   };
 
   /** Proposals for review: nothing is put in the basket here. */
-  app.post('/api/nemlig/plan', async (req, reply) =>
-    withProgress(req, reply, (onProgress) =>
-      planShop({ store, ai, nemlig, onAiFailure: (err) => reportAi(err), onProgress }),
-    ),
-  );
+  app.post('/api/nemlig/plan', async (req, reply) => {
+    // One half of the shop at a time: the dinners, or everything else.
+    const { part } = z.object({ part: z.enum(['dinners', 'other']).optional() }).parse(req.body ?? {});
+    return withProgress(req, reply, (onProgress) =>
+      planShop({ store, ai, nemlig, onAiFailure: (err) => reportAi(err), onProgress, part }),
+    );
+  });
 
   app.post('/api/nemlig/apply', async (req, reply) => {
     const { entries } = z

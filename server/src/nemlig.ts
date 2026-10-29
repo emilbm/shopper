@@ -9,6 +9,7 @@ import type {
   NemligProgress,
   ShoppingLine,
 } from '../../shared/types.js';
+import { partOf, type ShopPart } from '../../shared/shop.js';
 import { formatAmounts, normaliseUnit, packsNeeded, parsePackSize, type Amount } from '../../shared/units.js';
 import { AiError, type Ai, type PickRequest } from './ai.js';
 import type { Config } from './config.js';
@@ -203,6 +204,8 @@ export interface PlanDeps {
   onAiFailure?: (err: unknown) => void;
   /** Told how far the work has got, for a progress bar. */
   onProgress?: (progress: NemligProgress) => void;
+  /** Only this half of the shop — dinners, or everything else. Both when absent. */
+  part?: ShopPart;
 }
 
 /**
@@ -212,7 +215,9 @@ export interface PlanDeps {
  * hit when the model cannot help. Nothing touches the basket here.
  */
 export async function planShop(deps: PlanDeps): Promise<NemligPlan> {
-  const lines = deps.store.shop.get().lines.filter((l) => !l.checked && !l.inBasket);
+  const lines = deps.store.shop
+    .get()
+    .lines.filter((l) => !l.checked && !l.inBasket && (!deps.part || partOf(l) === deps.part));
   if (!lines.length) return { lines: [] };
   const items = new Map(deps.store.items.list().map((i) => [i.id, i]));
 
