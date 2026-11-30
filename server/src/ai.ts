@@ -95,6 +95,8 @@ export interface PickRequest {
   /** What the list wants, as written on it ("1,5 kg", "6"). */
   wants: string;
   note: string;
+  /** The dishes it is for, when any. */
+  for?: string[];
   candidates: Array<{
     id: string;
     name: string;
@@ -244,6 +246,7 @@ ${knownItems(catalogue)}`;
 Rules:
 - Prefer products marked favourite: the household buys those.
 - Pick what the item plainly means: ordinary "Hvedemel", not tipo 00 or manitoba; ordinary milk, not lactose-free — unless the item or note says otherwise.
+- When "for" names the dishes the item is for, pick the kind those dishes call for (e.g. tomatoes for a salad are fresh, for a stew they may be canned).
 - Only pick products that are inStock.
 - quantity is the number of packs. Use each candidate's description for the pack size ("1 kg", "6 stk.") and buy enough to cover what the list wants, rounding up. With no amount wanted, buy 1.
 - Take a multi-buy offer only when the list needs that many anyway.

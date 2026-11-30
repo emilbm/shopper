@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { NemligProduct, NemligProgress } from '../../../shared/types';
 import { IconCart, IconCheck, IconChevron, IconClose } from './ui';
 
@@ -44,22 +44,48 @@ function ProductLine({ product: p }: { product: NemligProduct }) {
 
 /**
  * The product for a line, chosen from what the search found — with pictures,
- * which a plain dropdown cannot show.
+ * which a plain dropdown cannot show. With `onSearch`, the menu also searches
+ * Nemlig for a term of one's own, for when the list's name found the wrong things.
  */
 export function ProductPicker({
   options,
   value,
   onChange,
   label,
+  onSearch,
+  searchTerm = '',
 }: {
   options: NemligProduct[];
   value: string | null;
   onChange: (id: string) => void;
   label: string;
+  /** Search and swap in what is found; resolves to how many were found. */
+  onSearch?: (query: string) => Promise<number>;
+  /** What the search box starts with: what was searched for last. */
+  searchTerm?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState(searchTerm);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const current = options.find((o) => o.id === value);
+  const others = options.length - (current ? 1 : 0);
+
+  const search = async (e: FormEvent) => {
+    e.preventDefault();
+    const q = query.trim();
+    if (!q || !onSearch || searching) return;
+    setSearching(true);
+    setSearchError(null);
+    try {
+      if (!(await onSearch(q))) setSearchError(`Nothing at Nemlig for “${q}”. Try another word.`);
+    } catch (err) {
+      setSearchError(err instanceof Error ? err.message : 'The search failed');
+    } finally {
+      setSearching(false);
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -84,10 +110,14 @@ export function ProductPicker({
         aria-label={label}
         onClick={() => setOpen(!open)}
       >
-        {current ? <ProductLine product={current} /> : <span className="muted">Pick a product…</span>}
-        {options.length > 1 && (
+        {current ? (
+          <ProductLine product={current} />
+        ) : (
+          <span className="muted">{options.length ? 'Pick a product…' : 'Nothing found — search Nemlig…'}</span>
+        )}
+        {(others > 0 || onSearch) && (
           <span className="picker-pop__more">
-            {options.length - (current ? 1 : 0)} other{options.length - (current ? 1 : 0) === 1 ? '' : 's'}
+            {others > 0 ? `${others} other${others === 1 ? '' : 's'}` : 'Search'}
             <span className="picker-pop__chev">
               <IconChevron size={16} />
             </span>
@@ -96,6 +126,23 @@ export function ProductPicker({
       </button>
       {open && (
         <div className="picker-pop__menu" role="listbox" aria-label={label}>
+          {onSearch && (
+            <form className="picker-pop__search" onSubmit={(e) => void search(e)}>
+              <input
+                type="search"
+                className="input"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search Nemlig for…"
+                aria-label="Search Nemlig for"
+                enterKeyHint="search"
+              />
+              <button type="submit" className="btn btn--ghost btn--sm" disabled={searching || !query.trim()}>
+                {searching ? 'Searching…' : 'Search'}
+              </button>
+            </form>
+          )}
+          {searchError && <div className="small picker-pop__error">{searchError}</div>}
           {options.map((o) => (
             <button
               key={o.id}

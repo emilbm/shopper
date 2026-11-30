@@ -235,6 +235,8 @@ export interface NemligPlanLine {
   name: string;
   /** What the list asks for, as shown on it ("1,5 kg"). */
   amount: string;
+  /** The dinners and recipes it is for, so the right kind can be picked. */
+  dishes: string[];
   product: NemligProduct | null;
   quantity: number;
   /** How the proposal was made, so the review can say how far to trust it. */
@@ -254,6 +256,13 @@ export type NemligProgress =
   | { type: 'choosing'; count: number }
   | { type: 'filling'; total: number; names: string[] }
   | { type: 'filled'; name: string; ok: boolean; done: number; total: number };
+
+/** A search by hand, when the list's own name finds the wrong things ("Pasta" for spaghetti). */
+export interface NemligSearchResult {
+  products: NemligProduct[];
+  /** Packs of each product that cover the line, by product id, when a line was given. */
+  packs: Record<string, number>;
+}
 
 export interface NemligPlan {
   lines: NemligPlanLine[];

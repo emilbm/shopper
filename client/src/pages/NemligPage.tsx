@@ -24,6 +24,10 @@ interface Row {
   productId: string | null;
   quantity: number;
   include: boolean;
+  /** What Nemlig was last searched for: the line's name, until searched by hand. */
+  searchedFor: string;
+  /** Packs that cover the line, by product id, for products found by a search by hand. */
+  packs: Record<string, number>;
 }
 
 const SOURCE_LABEL: Record<NemligPlanLine['source'], string> = {
@@ -44,6 +48,8 @@ function toRows(plan: NemligPlan): Row[] {
       quantity: line.quantity,
       // Only what has a product, in stock, goes in unless chosen by hand.
       include: !!line.product && line.product.inStock,
+      searchedFor: line.name,
+      packs: {},
     };
   });
 }
@@ -91,6 +97,20 @@ export default function NemligPage() {
 
   const update = (lineId: number, patch: Partial<Row>) =>
     setRows((rs) => rs.map((r) => (r.line.lineId === lineId ? { ...r, ...patch } : r)));
+
+  /** Replace a line's options with what a search by hand found, keeping the current pick at the top. */
+  const searchFor = async (lineId: number, query: string) => {
+    const res = await api.nemlig.search(query, lineId);
+    setRows((rs) =>
+      rs.map((r) => {
+        if (r.line.lineId !== lineId) return r;
+        const current = r.options.find((o) => o.id === r.productId);
+        const found = res.products.filter((p) => p.id !== current?.id);
+        return { ...r, options: current ? [current, ...found] : found, searchedFor: query, packs: { ...r.packs, ...res.packs } };
+      }),
+    );
+    return res.products.length;
+  };
 
   const chosen = rows.filter((r) => r.include && r.productId);
   const estimate = chosen.reduce((sum, r) => {
@@ -175,21 +195,24 @@ export default function NemligPage() {
                     <span>
                       <span className="nemlig-row__name">{r.line.name}</span>
                       {r.line.amount && <span className="muted num"> · {r.line.amount}</span>}
+                      {r.line.dishes.length > 0 && (
+                        <span className="small muted nemlig-row__dishes">For {r.line.dishes.join(', ')}</span>
+                      )}
                     </span>
                   </label>
 
-                  {r.options.length ? (
-                    <div className="nemlig-row__product">
-                      <ProductPicker
-                        options={r.options}
-                        value={r.productId}
-                        onChange={(id) => update(r.line.lineId, { productId: id, include: true })}
-                        label={`Product for ${r.line.name}`}
-                      />
-                    </div>
-                  ) : (
-                    <span className="small muted nemlig-row__product">Nothing found at Nemlig</span>
-                  )}
+                  <div className="nemlig-row__product">
+                    <ProductPicker
+                      options={r.options}
+                      value={r.productId}
+                      onChange={(id) =>
+                        update(r.line.lineId, { productId: id, include: true, quantity: r.packs[id] ?? r.quantity })
+                      }
+                      label={`Product for ${r.line.name}`}
+                      onSearch={(q) => searchFor(r.line.lineId, q)}
+                      searchTerm={r.searchedFor}
+                    />
+                  </div>
 
                   <span className="mini-stepper num nemlig-row__qty" title="Packs">
                     <button onClick={() => update(r.line.lineId, { quantity: Math.max(1, r.quantity - 1) })} aria-label="Fewer">

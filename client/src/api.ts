@@ -3,6 +3,7 @@ import type {
   NemligApplyEntry,
   NemligApplyResult,
   NemligPlan,
+  NemligSearchResult,
   NemligProgress,
   IngredientInput,
   Item,
@@ -240,6 +241,9 @@ export const api = {
     /** One half of the shop — the dinners, or everything else — or, without a part, all of it. */
     plan: (onProgress: (progress: NemligProgress) => void, part?: ShopPart) =>
       streamed<NemligPlan>('/nemlig/plan', part ? { part } : {}, onProgress),
+    /** Search Nemlig for a term of one's own; with a line, packs are worked out for it. */
+    search: (query: string, lineId?: number) =>
+      request<NemligSearchResult>('POST', '/nemlig/search', { query, ...(lineId ? { lineId } : {}) }),
     /** Fill the basket, with progress as each product goes in. */
     apply: (entries: NemligApplyEntry[], onProgress: (progress: NemligProgress) => void) =>
       streamed<NemligApplyResult>('/nemlig/apply', { entries }, onProgress),

@@ -7,7 +7,7 @@ import { parseIngredientLine, splitItems } from '../../shared/units.js';
 import { AiError, type Ai } from './ai.js';
 import type { Config } from './config.js';
 import { fetchImage, fetchPage, findImage, IMAGE_TYPES, ImportError, importRecipe } from './importer.js';
-import { applyToBasket, checkOrdered, planShop, type Nemlig } from './nemlig.js';
+import { applyToBasket, checkOrdered, planShop, searchProducts, type Nemlig } from './nemlig.js';
 import { COOKIE_MAX_AGE_S, COOKIE_NAME, parseCookies, type Auth, type createLoginLimiter } from './auth.js';
 import type { Events } from './events.js';
 import type { ErrorReporter } from './sentry.js';
@@ -561,6 +561,14 @@ export async function registerRoutes(app: FastifyInstance, deps: RouteDeps) {
     return withProgress(req, reply, (onProgress) =>
       planShop({ store, ai, nemlig, onAiFailure: (err) => reportAi(err), onProgress, part }),
     );
+  });
+
+  /** A search by hand from the review, when the list's name finds the wrong things. */
+  app.post('/api/nemlig/search', async (req) => {
+    const { query, lineId } = z
+      .object({ query: z.string().trim().min(1).max(100), lineId: z.number().int().positive().optional() })
+      .parse(req.body);
+    return searchProducts(query, lineId, { store, nemlig });
   });
 
   app.post('/api/nemlig/apply', async (req, reply) => {

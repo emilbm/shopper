@@ -679,6 +679,17 @@ kbd {
   opacity: 0.55;
 }
 
+/*
+ * A row with its product menu open: opacity makes the row a layer of its own,
+ * which would fade the menu and keep it under the rows that follow, where
+ * they take its clicks. So the open row is undimmed and lifted above them.
+ */
+.nemlig-row:has(.picker-pop__menu) {
+  position: relative;
+  z-index: 41;
+  opacity: 1;
+}
+
 .nemlig-row__line {
   grid-area: line;
   display: flex;
@@ -697,6 +708,10 @@ kbd {
 
 .nemlig-row__name {
   font-weight: 600;
+}
+
+.nemlig-row__dishes {
+  display: block;
 }
 
 .nemlig-row__product {
@@ -1389,6 +1404,22 @@ kbd {
   border-radius: var(--radius);
   background: var(--surface);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+
+.picker-pop__search {
+  display: flex;
+  gap: 6px;
+  padding: 4px 4px 8px;
+}
+
+.picker-pop__search .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.picker-pop__error {
+  padding: 4px 8px 8px;
+  color: var(--danger-text);
 }
 
 .picker-pop__option {

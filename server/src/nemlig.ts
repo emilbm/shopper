@@ -7,6 +7,7 @@ import type {
   NemligPlanLine,
   NemligProduct,
   NemligProgress,
+  NemligSearchResult,
   ShoppingLine,
 } from '../../shared/types.js';
 import { partOf, type ShopPart } from '../../shared/shop.js';
@@ -208,6 +209,11 @@ export interface PlanDeps {
   part?: ShopPart;
 }
 
+/** The dinners and recipes a line is for, each named once. */
+function dishesOf(line: ShoppingLine): string[] {
+  return [...new Set(line.sources.filter((s) => s.kind === 'dinner' || s.kind === 'recipe').map((s) => s.label))];
+}
+
 /**
  * A product and number of packs for every line still to get. Remembered items
  * are matched to what they were bought as last time; the rest are searched and
@@ -235,7 +241,13 @@ export async function planShop(deps: PlanDeps): Promise<NemligPlan> {
     const plan: NemligPlanLine[] = lines.map((line, i) => {
       const candidates = searched[i]!;
       const remembered = items.get(line.itemId)?.nemlig ?? null;
-      const base = { lineId: line.id, itemId: line.itemId, name: line.name, amount: formatAmounts(line.amounts) };
+      const base = {
+        lineId: line.id,
+        itemId: line.itemId,
+        name: line.name,
+        amount: formatAmounts(line.amounts),
+        dishes: dishesOf(line),
+      };
       if (remembered) {
         const fresh = candidates.find((c) => c.id === remembered.productId);
         const product: NemligProduct = fresh ?? {
@@ -270,6 +282,7 @@ export async function planShop(deps: PlanDeps): Promise<NemligPlan> {
         item: p.name,
         wants: p.amount,
         note: byLine.get(p.lineId)?.note ?? '',
+        ...(p.dishes.length ? { for: p.dishes } : {}),
         candidates: p.alternatives.map((c) => ({
           id: c.id,
           name: c.name,
@@ -313,6 +326,23 @@ export async function planShop(deps: PlanDeps): Promise<NemligPlan> {
     }
 
     return { lines: plan, ...(warning ? { warning } : {}) };
+  });
+}
+
+/** Search Nemlig for a term of one's own, with packs worked out against a line when given. */
+export async function searchProducts(
+  term: string,
+  lineId: number | undefined,
+  deps: { store: Store; nemlig: Nemlig },
+): Promise<NemligSearchResult> {
+  const line = lineId === undefined ? undefined : deps.store.shop.get().lines.find((l) => l.id === lineId);
+  return deps.nemlig.withSession(async (session) => {
+    const [found, favourites] = await Promise.all([session.search(term), session.favourites().catch(() => [])]);
+    const favouriteIds = new Set(favourites.map((p) => String(p.id)));
+    const products = rank(found.map((p) => toProduct(p, favouriteIds))).slice(0, 12);
+    const packs: Record<string, number> = {};
+    if (line) for (const p of products) packs[p.id] = packsNeeded(line.amounts, packOf(p));
+    return { products, packs };
   });
 }
 
